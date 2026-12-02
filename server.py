@@ -1,6 +1,8 @@
 """Local HTTP server and SQLite storage for the grade tracker."""
 import argparse
 import json
+import errno
+import sys
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -96,15 +98,21 @@ def main():
     database = args.data / "notas.sqlite3"
     with closing(sqlite3.connect(database)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS grades (course TEXT PRIMARY KEY, draft TEXT NOT NULL)")
-    with ThreadingHTTPServer((args.host, args.port), Handler) as server:
-        server.database = database
-        port = server.server_address[1]
-        print(f"Open http://localhost:{port} in your browser. Press Ctrl+C to stop.", flush=True)
-        try:
-            server.serve_forever()
-        except KeyboardInterrupt:
-            pass
-
+    try:
+        with ThreadingHTTPServer((args.host, args.port), Handler) as server:
+            server.database = database
+            port = server.server_address[1]
+            print(f"Open http://localhost:{port} in your browser. Press Ctrl+C to stop.", flush=True)
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+    except OSError as e:
+        if e.errno != errno.EADDRINUSE:
+            raise
+        print(f"Sista Mista... Port {args.port} is already in use.", file=sys.stderr)
+        print(f"Try 'bash init.sh --port {args.port + 1}' (or another free port prolly idk)", file=sys.stderr)
+        raise SystemExit(1)
 
 if __name__ == "__main__":
     main()

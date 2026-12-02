@@ -1,6 +1,6 @@
 # Master's Grades
 
-## Starting from WSL
+## Starting from WSL or Linux
 
 Go to the `mcybers-grade-tracker` folder and run:
 
@@ -8,7 +8,7 @@ Go to the `mcybers-grade-tracker` folder and run:
 bash init.sh
 ```
 
-Open [http://localhost:8765](http://localhost:8765) in your Windows browser. To stop the app, press Ctrl+C. It requires Python 3.9 or later and does not use any external packages. If the port is already in use, run `bash init.sh --port 8766` and open [http://localhost:8766](http://localhost:8766).
+Open [http://localhost:8765](http://localhost:8765) in your browser. To stop the app, press Ctrl+C. It requires Python 3.9 or later and does not use any external packages. If the port is already in use, run `bash init.sh --port 8766` and open [http://localhost:8766](http://localhost:8766).
 
 If you prefer Docker, run `docker compose up --build` from the same folder and open [http://localhost:8765](http://localhost:8765). The Compose configuration publishes the app on localhost only. Docker Compose and an internet connection are required to download the Python image the first time. Do not change the port binding to expose the app to an untrusted network; it has no authentication and uses HTTP.
 
