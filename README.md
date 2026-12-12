@@ -14,16 +14,15 @@ If you prefer Docker, run `docker compose up --build` from the same folder and o
 
 ## Recording grades and trying out targets
 
-- Save each course's grades using **Save grades**. Both commas and periods are accepted as decimal separators. An empty field is treated as pending, while zero counts as a grade.
-- The final grade range uses 0 and 10 as the lower and upper bounds for pending grades. The average for graded work is calculated using the weight that has already been graded.
-- The default targets are 5, 7, and 9. You can also set a custom target for each course. If multiple items are pending, you can calculate the weighted average required or choose one item and assume a grade for the rest. The simulation assumptions reset when you reload the app.
-- Calculated minimum grades are rounded up to two decimal places. The app uses the weighted grade before any official rounding.
-- For AS, you can enter the overall project grade or break it down into content, presentation, and knowledge/questions. For CSMAGT, you can enter the average report grade or specify the number of reports and enter each grade individually. For BLOCKCHAIN, you can enter the overall midterm grade or break it down into the test exam and short exam. All modes retain the values you enter, but only fields from the active mode count toward the grade.
-- For CSMAGT, enter the attendance grade and actual attendance percentage separately. The course guide requires at least 80% attendance and assigns 10% of the grade to attendance. It does not specify how to convert the actual attendance percentage into a grade or what grade applies if the requirement is not met.
+- **Select courses** to show only the subjects you are taking. The choice is remembered, and hidden courses keep their saved grades; save pending changes before hiding a course.
+- Enter grades out of 10 and click **Save grades**. Commas and periods are both accepted; a blank field means pending, while zero is a grade.
+- The app shows the possible final range for pending items and the minimum grade needed for targets of 5, 7, 9, or a custom target. You can also assume a grade for the remaining pending items. Minimum grades round up to two decimals and are based on the unrounded weighted grade.
+- Some courses (AS, MALW, CSMAGT, and BLOCKCHAIN) can be broken down into sub-items. Enter the overall grade or the detailed breakdown; only the active mode counts.
+- For CSMAGT, at least 80% attendance is required for the 10% attendance component. The guide does not specify how attendance percentage converts into a grade.
 
 ## Data
 
-Both methods save grades in `data/notas.sqlite3`, alongside this file. To back up the data or move it to another computer, close the app and copy the `data` folder.
+Both methods save grades in `data/notas.sqlite3`, alongside this file, together with your course selection. To back up the data or move it to another computer, close the app and copy the `data` folder.
 
 ## Course guides
 

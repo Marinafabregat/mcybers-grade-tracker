@@ -4,17 +4,22 @@ const nav = document.querySelector('#courses');
 const view = document.querySelector('#course');
 const loading = document.querySelector('#loading');
 const layout = document.querySelector('#layout');
+const picker = document.querySelector('#picker');
+const pickerList = document.querySelector('#picker-list');
+const pickerError = document.querySelector('#picker-error');
 const drafts = new Map();
 const saved = new Map();
 const scenarios = new Map();
+let enrolled = new Set(courses.map(course => course.id));
 let current = courses[0];
 let saving = false;
 
 const blank = () => ({ grades: {}, detail: false, count: '', attendance: '', target: '' });
 const dirty = id => JSON.stringify(drafts.get(id)) !== saved.get(id);
+const visible = () => courses.filter(course => enrolled.has(course.id));
 
 window.addEventListener('beforeunload', event => {
-  if (courses.some(course => drafts.has(course.id) && dirty(course.id))) {
+  if (visible().some(course => drafts.has(course.id) && dirty(course.id))) {
     event.preventDefault();
     event.returnValue = '';
   }
@@ -26,15 +31,37 @@ function markField(id, label, hint = '', extra = '') {
 }
 
 function renderNav() {
-  nav.innerHTML = courses.map(course => `<button type="button" data-course="${course.id}"
-    ${course === current ? 'aria-current="true"' : ''}><span class="course-code">${course.id}</span>
+  const list = visible();
+  nav.innerHTML = list.map(course => `<button type="button" data-course="${course.id}">
+    <span class="course-code">${course.id}</span>
     <span class="course-name">${course.name}</span><span class="nav-meta"></span></button>`).join('');
+  if (!list.length) {
+    current = null;
+    return;
+  }
+  if (!list.includes(current)) current = list[0];
+  for (const button of nav.querySelectorAll('button')) {
+    if (button.dataset.course === current.id) button.setAttribute('aria-current', 'true');
+    else button.removeAttribute('aria-current');
+  }
   syncNav();
 }
 
+function renderEmpty() {
+  view.innerHTML = `<div class="empty"><h2>No courses selected</h2>
+    <p>Choose the courses you are taking this term to start tracking your grades.</p>
+    <button type="button" class="primary" id="empty-choose">Select courses</button></div>`;
+}
+
+function renderCurrent() {
+  if (current) renderCourse();
+  else renderEmpty();
+}
+
 function syncNav() {
-  for (const course of courses) {
+  for (const course of visible()) {
     const button = nav.querySelector(`[data-course="${course.id}"] .nav-meta`);
+    if (!button) continue;
     const draft = drafts.get(course.id);
     const { points, weight, pending } = calculate(partsFor(course, draft), draft.grades);
     const waitingCount = course.mode === 'reports' && draft.detail && !reportCount(draft.count);
@@ -192,6 +219,63 @@ nav.addEventListener('click', event => {
   renderCourse();
 });
 
+document.querySelector('#choose-courses').addEventListener('click', () => {
+  pickerList.innerHTML = courses.map(course => `<label class="picker-item">
+    <input type="checkbox" value="${course.id}" ${enrolled.has(course.id) ? 'checked' : ''}>
+    <span><strong>${course.id}</strong> ${course.name}</span></label>`).join('');
+  pickerError.textContent = '';
+  picker.showModal();
+});
+
+picker.addEventListener('click', event => {
+  if (event.target !== picker) return;
+  const rect = picker.getBoundingClientRect();
+  if (event.clientX < rect.left || event.clientX > rect.right ||
+      event.clientY < rect.top || event.clientY > rect.bottom) picker.close();
+});
+
+document.querySelector('#picker-cancel').addEventListener('click', () => picker.close());
+
+document.querySelector('#picker-all').addEventListener('click', () => {
+  for (const box of pickerList.querySelectorAll('input')) box.checked = true;
+});
+
+document.querySelector('#picker-none').addEventListener('click', () => {
+  for (const box of pickerList.querySelectorAll('input')) box.checked = false;
+});
+
+document.querySelector('#picker-save').addEventListener('click', async () => {
+  const button = document.querySelector('#picker-save');
+  const selection = [...pickerList.querySelectorAll('input:checked')].map(box => box.value);
+  if (!selection.length) {
+    pickerError.textContent = 'Select at least one course.';
+    return;
+  }
+  const hiddenDirty = visible().filter(course => !selection.includes(course.id) && dirty(course.id));
+  if (hiddenDirty.length) {
+    pickerError.textContent = 'Save your grades for ' + hiddenDirty.map(course => course.id).join(', ') +
+      ' before hiding ' + (hiddenDirty.length > 1 ? 'those courses' : 'that course') + '.';
+    return;
+  }
+  button.disabled = true;
+  pickerError.textContent = '';
+  try {
+    const response = await fetch('/api/enrolled', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ courses: selection }),
+    });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    enrolled = new Set(selection);
+    picker.close();
+    renderNav();
+    renderCurrent();
+  } catch {
+    pickerError.textContent = 'Could not save your selection. You can try again.';
+  } finally {
+    button.disabled = false;
+  }
+});
+
 view.addEventListener('input', event => {
   const { id, value } = event.target;
   const draft = drafts.get(current.id);
@@ -228,6 +312,10 @@ view.addEventListener('submit', event => {
 });
 
 view.addEventListener('click', async event => {
+  if (event.target.id === 'empty-choose') {
+    document.querySelector('#choose-courses').click();
+    return;
+  }
   if (event.target.id !== 'save' || saving) return;
   const id = current.id;
   const payload = JSON.stringify(drafts.get(id));
@@ -244,27 +332,35 @@ view.addEventListener('click', async event => {
     failure = true;
   } finally {
     saving = false;
-    update();
-    if (failure || !dirty(id)) {
-      view.querySelector('#save-status').textContent = failure ? 'Could not save. You can try again.' : 'Grades saved';
+    if (current?.id === id) {
+      update();
+      if (failure || !dirty(id)) {
+        view.querySelector('#save-status').textContent = failure ? 'Could not save. You can try again.' : 'Grades saved';
+      }
     }
   }
 });
 
 try {
-  const response = await fetch('/api/grades');
-  if (!response.ok) throw new Error('HTTP ' + response.status);
-  const stored = await response.json();
+  const [gradesResponse, enrolledResponse] = await Promise.all([
+    fetch('/api/grades'),
+    fetch('/api/enrolled'),
+  ]);
+  if (!gradesResponse.ok || !enrolledResponse.ok) throw new Error('HTTP');
+  const stored = await gradesResponse.json();
+  const selection = await enrolledResponse.json();
+  enrolled = new Set(selection.courses.filter(id => courses.some(course => course.id === id)));
   for (const course of courses) {
     const draft = stored[course.id] ?? blank();
     drafts.set(course.id, draft);
     saved.set(course.id, JSON.stringify(draft));
     scenarios.set(course.id, { part: '', assumption: '7' });
   }
+  current = visible()[0] ?? null;
   renderNav();
-  renderCourse();
+  renderCurrent();
   loading.hidden = true;
   layout.hidden = false;
 } catch {
-  loading.textContent = 'Could not load grades. Check that the server is running, then reload.';
+  loading.textContent = 'Could not load your data. Check that the server is running, then reload.';
 }

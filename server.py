@@ -10,7 +10,8 @@ import re
 import sqlite3
 
 ROOT = Path(__file__).resolve().parent
-COURSES = {"AS", "CSMAGT", "DPROT", "MALW", "NS", "TMA", "BLOCKCHAIN"}
+COURSE_ORDER = ["AS", "CSMAGT", "DPROT", "MALW", "NS", "TMA", "BLOCKCHAIN"]
+COURSES = set(COURSE_ORDER)
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
@@ -50,6 +51,14 @@ class Handler(BaseHTTPRequestHandler):
             with closing(sqlite3.connect(self.server.database)) as db:
                 rows = db.execute("SELECT course, draft FROM grades").fetchall()
             self.send_json(200, {course: json.loads(draft) for course, draft in rows})
+        elif self.path == "/api/enrolled":
+            with closing(sqlite3.connect(self.server.database)) as db:
+                row = db.execute("SELECT value FROM settings WHERE key = 'enrolled'").fetchone()
+            try:
+                stored = json.loads(row[0]) if row else COURSE_ORDER
+            except (TypeError, ValueError):
+                stored = COURSE_ORDER
+            self.send_json(200, {"courses": [course for course in COURSE_ORDER if course in stored]})
         elif self.path in ASSETS:
             name, content_type = ASSETS[self.path]
             self.respond(200, (ROOT / "web" / name).read_bytes(), content_type)
@@ -57,6 +66,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_PUT(self):
+        if self.path == "/api/enrolled":
+            self.save_enrollment()
+            return
         course = self.path.removeprefix("/api/grades/")
         if course not in COURSES or self.path != "/api/grades/" + course:
             self.send_error(404)
@@ -87,6 +99,38 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.send_json(200, {"saved": True})
 
+    def save_enrollment(self):
+        if self.headers.get_content_type() != "application/json":
+            self.send_error(415)
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 4096:
+                raise ValueError("Invalid length")
+            data = json.loads(self.rfile.read(length))
+            selected = data["courses"]
+            if not isinstance(selected, list) or len(selected) > len(COURSE_ORDER):
+                raise ValueError("Invalid selection")
+            if not all(isinstance(course, str) and course in COURSES for course in selected):
+                raise ValueError("Invalid course")
+            if len(set(selected)) != len(selected) or not selected:
+                raise ValueError("Invalid selection")
+        except (ValueError, TypeError, KeyError, UnicodeError, RecursionError):
+            self.send_json(400, {"error": "Invalid data."})
+            return
+
+        try:
+            with closing(sqlite3.connect(self.server.database)) as db, db:
+                db.execute(
+                    "INSERT INTO settings (key, value) VALUES ('enrolled', ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (json.dumps([course for course in COURSE_ORDER if course in selected]),),
+                )
+        except sqlite3.Error:
+            self.send_json(500, {"error": "Could not save your selection."})
+            return
+        self.send_json(200, {"saved": True})
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -98,6 +142,7 @@ def main():
     database = args.data / "notas.sqlite3"
     with closing(sqlite3.connect(database)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS grades (course TEXT PRIMARY KEY, draft TEXT NOT NULL)")
+        db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
     try:
         with ThreadingHTTPServer((args.host, args.port), Handler) as server:
             server.database = database
